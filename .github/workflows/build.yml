@@ -1,0 +1,51 @@
+# YuanDai installer: lives in the public repo alaxeecc/yuandai-releases as .github/workflows/build.yml.
+# All logic is in the private source repo (packaging/should_build.sh, packaging/windows/ci.ps1),
+# so this file never needs to change. Needs repo secret SOURCE_TOKEN (read-only access to the source repo).
+name: build
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+concurrency: build
+env:
+  RELEASE_REPO: ${{ github.repository }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.c.outputs.go }}
+      sha: ${{ steps.c.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: alaxeecc/alaxee-YuanDai
+          token: ${{ secrets.SOURCE_TOKEN }}
+          sparse-checkout: packaging
+          path: src
+      - id: c
+        run: bash src/packaging/should_build.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+  build:
+    needs: check
+    if: needs.check.outputs.go == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: alaxeecc/alaxee-YuanDai
+          token: ${{ secrets.SOURCE_TOKEN }}
+          ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0
+          path: src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+      - run: src/packaging/windows/ci.ps1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
